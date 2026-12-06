@@ -18,6 +18,9 @@ PYTHONPATH=src python3 -m icecream_chain_recall.cli demo
 # 运行全池熔断禁售、常量向量除零防护与陈旧乐观锁退化演示
 PYTHONPATH=src python3 -m icecream_chain_recall.cli degraded
 
+# 回放冰品补货 A/B 实验：截止快照结论、迟到归因留痕与索引切换回退
+PYTHONPATH=src python3 -m icecream_chain_recall.cli replay-experiment
+
 # 启动 HTTP JSON API 服务
 PYTHONPATH=src python3 -m icecream_chain_recall.server --listen 127.0.0.1 --port 18507
 
@@ -35,3 +38,12 @@ PYTHONPATH=src python3 -m unittest discover -s tests -p "test_*.py" -v
 - `POST /ice/catalog/canonicalize`：重载冰品 SKU 目录并执行包装规格别名归一
 - `POST /ice/metrics/evaluate`：计算禁售过滤后的召回离线指标
 - `GET /ice/receipts/list`：查询持久化拦截凭证与禁售版次历史
+- `POST /ice/replay/index/publish`：发布不可变的样本+特征召回索引版本
+- `POST /ice/replay/index/switch`：原子切换索引绑定（失败自动回退旧版）
+- `GET /ice/replay/index/active`：查看当前索引绑定与同版本对齐的样本/特征行
+- `POST /ice/replay/experiment/register`：注册不可变的 A/B 实验口径
+- `POST /ice/replay/attribution/ingest`：幂等写入点击归因（重复计一次、迟到保留）
+- `POST /ice/replay/actions/record`：登记已执行的门店补货动作（保留原口径）
+- `POST /ice/replay/conclusion/publish`：按截止快照发布补货结论（证据完整度裁定版本与回切）
+- `GET /ice/replay/conclusion/latest`：读取实验最新结论版本
+- `GET /ice/replay/conclusions/list`：列出实验全部结论版本

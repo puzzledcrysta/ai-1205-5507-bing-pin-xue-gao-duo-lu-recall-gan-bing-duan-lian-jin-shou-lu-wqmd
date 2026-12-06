@@ -1,0 +1,211 @@
+{
+  "policy": {
+    "cutoff_evidence_threshold": 0.6,
+    "full_evidence_threshold": 0.95,
+    "min_relative_uplift": 0.05,
+    "cutoff_rollback_scope": "PILOT_STORES",
+    "partial_rollback_scope": "PILOT_STORES",
+    "full_rollback_scope": "ALL_STORES",
+    "no_rollback_scope": "NO_ROLLBACK"
+  },
+  "index_versions": [
+    {
+      "sample_version": "SAMPLE-2026-11-A",
+      "feature_version": "FEAT-2026-11-A",
+      "samples": [
+        {
+          "sku_id": "ICE-MAGNUM-S1",
+          "store_id": "DEPOT-SH-01",
+          "sample_key": "S1-A"
+        },
+        {
+          "sku_id": "ICE-MATCHA-S2",
+          "store_id": "DEPOT-SH-01",
+          "sample_key": "S2-A"
+        },
+        {
+          "sku_id": "ICE-BERRY-T1",
+          "store_id": "DEPOT-SH-01",
+          "sample_key": "T1-A"
+        }
+      ],
+      "features": [
+        {
+          "sku_id": "ICE-MAGNUM-S1",
+          "feature_key": "F1-A",
+          "margin": 0.88
+        },
+        {
+          "sku_id": "ICE-MATCHA-S2",
+          "feature_key": "F2-A",
+          "margin": 0.91
+        },
+        {
+          "sku_id": "ICE-BERRY-T1",
+          "feature_key": "F3-A",
+          "margin": 0.94
+        }
+      ]
+    },
+    {
+      "sample_version": "SAMPLE-2026-12-B",
+      "feature_version": "FEAT-2026-12-B",
+      "samples": [
+        {
+          "sku_id": "ICE-MAGNUM-S1",
+          "store_id": "DEPOT-SH-01",
+          "sample_key": "S1-B"
+        },
+        {
+          "sku_id": "ICE-MATCHA-S2",
+          "store_id": "DEPOT-SH-01",
+          "sample_key": "S2-B"
+        },
+        {
+          "sku_id": "ICE-BERRY-T1",
+          "store_id": "DEPOT-SH-01",
+          "sample_key": "T1-B"
+        },
+        {
+          "sku_id": "ICE-DURIAN-B1",
+          "store_id": "DEPOT-SH-01",
+          "sample_key": "B1-B"
+        }
+      ],
+      "features": [
+        {
+          "sku_id": "ICE-MAGNUM-S1",
+          "feature_key": "F1-B",
+          "margin": 0.86
+        },
+        {
+          "sku_id": "ICE-MATCHA-S2",
+          "feature_key": "F2-B",
+          "margin": 0.93
+        },
+        {
+          "sku_id": "ICE-BERRY-T1",
+          "feature_key": "F3-B",
+          "margin": 0.95
+        },
+        {
+          "sku_id": "ICE-DURIAN-B1",
+          "feature_key": "F4-B",
+          "margin": 0.97
+        }
+      ]
+    }
+  ],
+  "experiment": {
+    "experiment_id": "EXP-ICECREAM-REPLENISH-01",
+    "control_arm_id": "CONTROL",
+    "description": "冷柜补货推荐新桶装排序策略 A/B 实验",
+    "pilot_store_ids": [
+      "DEPOT-SH-01",
+      "DEPOT-SH-02"
+    ],
+    "arms": [
+      {
+        "arm_id": "CONTROL",
+        "expected_clicks": 300.0
+      },
+      {
+        "arm_id": "TREAT_TUB",
+        "expected_clicks": 320.0
+      }
+    ]
+  },
+  "cutoff_ts": 1767003600,
+  "attribution": [
+    {
+      "record_id": "ATTR-C-0001",
+      "experiment_id": "EXP-ICECREAM-REPLENISH-01",
+      "arm_id": "CONTROL",
+      "store_id": "DEPOT-SH-01",
+      "event_ts": 1767001200,
+      "attributed_ts": 1767002100,
+      "exposures": 1000.0,
+      "clicks": 150.0,
+      "orders": 60.0,
+      "revenue": 2650.0
+    },
+    {
+      "record_id": "ATTR-T-0001",
+      "experiment_id": "EXP-ICECREAM-REPLENISH-01",
+      "arm_id": "TREAT_TUB",
+      "store_id": "DEPOT-SH-01",
+      "event_ts": 1767001200,
+      "attributed_ts": 1767002100,
+      "exposures": 1000.0,
+      "clicks": 125.0,
+      "orders": 50.0,
+      "revenue": 2200.0
+    },
+    {
+      "record_id": "ATTR-C-0002",
+      "experiment_id": "EXP-ICECREAM-REPLENISH-01",
+      "arm_id": "CONTROL",
+      "store_id": "DEPOT-SH-02",
+      "event_ts": 1767002400,
+      "attributed_ts": 1767003300,
+      "exposures": 900.0,
+      "clicks": 120.0,
+      "orders": 48.0,
+      "revenue": 2100.0
+    },
+    {
+      "record_id": "ATTR-T-0002",
+      "experiment_id": "EXP-ICECREAM-REPLENISH-01",
+      "arm_id": "TREAT_TUB",
+      "store_id": "DEPOT-SH-02",
+      "event_ts": 1767002400,
+      "attributed_ts": 1767003300,
+      "exposures": 900.0,
+      "clicks": 125.0,
+      "orders": 52.0,
+      "revenue": 2300.0
+    },
+    {
+      "record_id": "ATTR-LATE-T-0003",
+      "experiment_id": "EXP-ICECREAM-REPLENISH-01",
+      "arm_id": "TREAT_TUB",
+      "store_id": "DEPOT-SH-01",
+      "event_ts": 1767003000,
+      "attributed_ts": 1767004200,
+      "exposures": 300.0,
+      "clicks": 120.0,
+      "orders": 48.0,
+      "revenue": 2150.0
+    },
+    {
+      "record_id": "ATTR-LATE-C-0003",
+      "experiment_id": "EXP-ICECREAM-REPLENISH-01",
+      "arm_id": "CONTROL",
+      "store_id": "DEPOT-SH-01",
+      "event_ts": 1767003000,
+      "attributed_ts": 1767004200,
+      "exposures": 100.0,
+      "clicks": 5.0,
+      "orders": 2.0,
+      "revenue": 90.0
+    }
+  ],
+  "executed_actions": [
+    {
+      "action_id": "ACT-REPL-0001",
+      "store_id": "DEPOT-SH-01",
+      "arm_id": "TREAT_TUB",
+      "action_type": "REPLENISH_TUB",
+      "decided_revision": 0,
+      "executed_ts": 1767003800
+    },
+    {
+      "action_id": "ACT-REPL-0002",
+      "store_id": "DEPOT-SH-02",
+      "arm_id": "TREAT_TUB",
+      "action_type": "REPLENISH_TUB",
+      "decided_revision": 0,
+      "executed_ts": 1767003900
+    }
+  ]
+}

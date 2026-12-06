@@ -13,7 +13,11 @@ import urllib.request
 from pathlib import Path
 
 from icecream_chain_recall import IceCreamColdRecallPipeline
-from icecream_chain_recall.cli import run_degraded_scenario, run_demo_scenario
+from icecream_chain_recall.cli import (
+    run_degraded_scenario,
+    run_demo_scenario,
+    run_experiment_replay_scenario,
+)
 from icecream_chain_recall.server import create_cold_server
 
 
@@ -60,6 +64,26 @@ class TestIceCreamChainEndToEnd(unittest.TestCase):
         self.assertTrue(deg["stale_lock_rejected"])
         self.assertEqual(deg["eval_status"], "EMPTY_POST_VETO_POOL")
         self.assertEqual(deg["constant_vector_zscore"], [0.0, 0.0, 0.0])
+
+    def test_cli_replay_experiment_scenario(self) -> None:
+        replay = run_experiment_replay_scenario()
+        self.assertEqual(replay["command"], "replay-experiment")
+        self.assertTrue(replay["index"]["first_switch_activated"])
+        self.assertEqual(replay["index"]["failed_switch_status"], "FALLBACK_OLD_VERSION")
+        # On-time cutoff conclusion is stable; exact rerun collapses to the same revision.
+        self.assertEqual(replay["on_time_conclusion"]["winner_arm_id"], "CONTROL")
+        self.assertTrue(replay["rerun_is_duplicate"])
+        self.assertEqual(replay["rerun_revision"], 1)
+        self.assertEqual(replay["rerun_winner_arm_id"], "CONTROL")
+        self.assertTrue(replay["same_input_rerun_duplicate"])
+        # Full evidence would flip to the treatment, but it is too late for the window.
+        self.assertEqual(replay["full_evidence_conclusion"]["winner_arm_id"], "TREAT_TUB")
+        self.assertTrue(replay["full_evidence_late_shift_crossed"])
+        self.assertTrue(replay["stale_replay_rejected"])
+        self.assertEqual(replay["stale_replay_code"], "STALE_CONCLUSION_REVISION")
+        # Executed actions are retained verbatim under their original criterion.
+        self.assertEqual(len(replay["retained_actions"]), 2)
+        self.assertEqual({a["decided_revision"] for a in replay["retained_actions"]}, {1})
 
     def test_cli_subprocess_demo_and_degraded(self) -> None:
         proj_root = Path(__file__).resolve().parents[1]
@@ -139,7 +163,121 @@ class TestIceCreamChainEndToEnd(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
-    def test_store_persistence_across_restarts(self) -> None:
+    def test_replay_http_routes_publish_and_dedupe(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            srv = create_cold_server(listen="127.0.0.1", port=0, db_file=Path(tmp) / "replay.db")
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                def call(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+                    raw = json.dumps(body).encode("utf-8") if body is not None else None
+                    hdr = {"Content-Type": "application/json"} if body is not None else {}
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{port}{path}", data=raw, headers=hdr, method=method
+                    )
+                    try:
+                        with urllib.request.urlopen(req, timeout=3) as resp:
+                            return resp.status, json.loads(resp.read().decode("utf-8"))
+                    except urllib.error.HTTPError as err:
+                        return err.code, json.loads(err.read().decode("utf-8"))
+
+                st, _ = call(
+                    "POST",
+                    "/ice/replay/index/publish",
+                    {
+                        "sample_version": "S-1",
+                        "feature_version": "F-1",
+                        "samples": [{"sku_id": "ICE-A"}, {"sku_id": "ICE-B"}],
+                        "features": [{"sku_id": "ICE-A", "f": 1}, {"sku_id": "ICE-B", "f": 2}],
+                    },
+                )
+                self.assertEqual(st, 200)
+                st, sw = call(
+                    "POST", "/ice/replay/index/switch", {"sample_version": "S-1", "feature_version": "F-1"}
+                )
+                self.assertEqual(st, 200)
+                self.assertTrue(sw["switch"]["activated"])
+
+                st, active = call("GET", "/ice/replay/index/active")
+                self.assertEqual(st, 200)
+                self.assertEqual(len(active["rows"]), 2)
+                self.assertFalse(active["index"]["fallback_active"])
+                # Every row in a single response shares one version id.
+                self.assertEqual({r["version_id"] for r in active["rows"]}, {active["index"]["version_id"]})
+
+                st, _ = call(
+                    "POST",
+                    "/ice/replay/experiment/register",
+                    {
+                        "experiment_id": "EXP-HTTP",
+                        "control_arm_id": "CONTROL",
+                        "pilot_store_ids": ["D1"],
+                        "arms": [
+                            {"arm_id": "CONTROL", "expected_clicks": 100.0},
+                            {"arm_id": "TREAT", "expected_clicks": 100.0},
+                        ],
+                    },
+                )
+                self.assertEqual(st, 200)
+
+                def ingest(rid: str, arm: str, ts: int, clicks: float) -> tuple[int, dict]:
+                    return call(
+                        "POST",
+                        "/ice/replay/attribution/ingest",
+                        {
+                            "experiment_id": "EXP-HTTP",
+                            "records": [
+                                {
+                                    "record_id": rid,
+                                    "experiment_id": "EXP-HTTP",
+                                    "arm_id": arm,
+                                    "attributed_ts": ts,
+                                    "exposures": 1000.0,
+                                    "clicks": clicks,
+                                }
+                            ],
+                        },
+                    )
+
+                st, ing = ingest("r1", "CONTROL", 100, 100)
+                self.assertEqual(st, 200)
+                self.assertEqual(ing["ingestion"]["accepted"], 1)
+                st, dup = ingest("r1", "CONTROL", 100, 100)
+                self.assertEqual(dup["ingestion"]["duplicates"], 1)
+                self.assertEqual(dup["ingestion"]["total_records"], 1)
+
+                st, pub = call(
+                    "POST",
+                    "/ice/replay/conclusion/publish",
+                    {"experiment_id": "EXP-HTTP", "cutoff_ts": 100, "issued_ts": 100},
+                )
+                self.assertEqual(st, 200)
+                self.assertFalse(pub["conclusion"]["duplicate"])
+                st, again = call(
+                    "POST",
+                    "/ice/replay/conclusion/publish",
+                    {"experiment_id": "EXP-HTTP", "cutoff_ts": 100, "issued_ts": 100},
+                )
+                self.assertTrue(again["conclusion"]["duplicate"])
+                self.assertEqual(again["conclusion"]["revision"], pub["conclusion"]["revision"])
+
+                st, stale = call(
+                    "POST",
+                    "/ice/replay/conclusion/publish",
+                    {"experiment_id": "EXP-HTTP", "cutoff_ts": 50, "issued_ts": 50},
+                )
+                self.assertEqual(st, 409)
+                self.assertEqual(stale["fault"], "STALE_CONCLUSION_REVISION")
+
+                st, listed = call("GET", "/ice/replay/conclusions/list?experiment_id=EXP-HTTP")
+                self.assertEqual(st, 200)
+                self.assertEqual(len(listed["conclusions"]), 1)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "persist.db"
             p1 = IceCreamColdRecallPipeline(db_file=db, receipt_dir=Path(tmp) / "r")

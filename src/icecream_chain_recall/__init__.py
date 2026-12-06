@@ -14,6 +14,12 @@ from icecream_chain_recall.core import (
     load_cold_thresholds,
 )
 from icecream_chain_recall.dryice_melt_guard import BanRevisionSnapshot, DryIceMeltGuardService
+from icecream_chain_recall.experiment_replay import (
+    ExperimentReplayService,
+    IndexBinding,
+    ReplayPolicy,
+    VersionedIndexRegistry,
+)
 from icecream_chain_recall.flavor_bm25_channel import FlavorBm25ChannelService
 from icecream_chain_recall.frozen_intent_embed import FrozenIntentEmbedService, FrozenSkuDoc
 from icecream_chain_recall.ice_recall_receipt import IceRecallReceiptService, RecallReceiptRecord
@@ -42,6 +48,16 @@ class IceCreamColdRecallPipeline:
         self.fuser = ChillScoreFuserService(thresholds=self.thresholds)
         self.bias_corrector = RouteBiasCorrectorService(thresholds=self.thresholds)
         self.receipt_svc = IceRecallReceiptService(store=self.store, receipt_dir=receipt_dir)
+        self.index_registry = VersionedIndexRegistry(
+            store=self.store,
+            snapshot_dir=str(receipt_dir) if receipt_dir is not None else None,
+        )
+        self.experiment_replay = ExperimentReplayService(
+            store=self.store,
+            index_registry=self.index_registry,
+            policy=ReplayPolicy(),
+            snapshot_dir=str(receipt_dir) if receipt_dir is not None else None,
+        )
         self.catalog_map: dict[str, FrozenSkuDoc] = {}
         self.active_ban: BanRevisionSnapshot | None = None
 
@@ -58,6 +74,48 @@ class IceCreamColdRecallPipeline:
         self.bm25_channel.index_catalog(docs)
         self.coop_channel.index_catalog(docs)
         return len(docs)
+
+    # -- versioned recall index binding ---------------------------------
+    def publish_recall_index(
+        self,
+        sample_version: str,
+        feature_version: str,
+        samples: list[dict[str, Any]] | dict[str, Any],
+        features: list[dict[str, Any]] | dict[str, Any],
+        created_ts: int = 0,
+    ) -> dict[str, Any]:
+        record = self.index_registry.publish_version(
+            sample_version=sample_version,
+            feature_version=feature_version,
+            samples=samples,
+            features=features,
+            created_ts=created_ts,
+        )
+        return record.to_dict()
+
+    def switch_recall_index(
+        self,
+        sample_version: str,
+        feature_version: str,
+        switch_ts: int = 0,
+        expected_lock_seq: int | None = None,
+    ) -> dict[str, Any]:
+        result = self.index_registry.switch_version(
+            sample_version=sample_version,
+            feature_version=feature_version,
+            switch_ts=switch_ts,
+            expected_lock_seq=expected_lock_seq,
+        )
+        return result.to_dict()
+
+    def bind_recall_index(
+        self,
+        sample_version: str | None = None,
+        feature_version: str | None = None,
+    ) -> IndexBinding:
+        return self.index_registry.bind(
+            sample_version=sample_version, feature_version=feature_version
+        )
 
     def publish_melt_telemetry(
         self,
@@ -134,4 +192,10 @@ class IceCreamColdRecallPipeline:
         return json.loads((sample_dir / name).read_text(encoding="utf-8"))
 
 
-__all__ = ["IceCreamColdRecallPipeline"]
+__all__ = [
+    "IceCreamColdRecallPipeline",
+    "ExperimentReplayService",
+    "VersionedIndexRegistry",
+    "ReplayPolicy",
+    "IndexBinding",
+]

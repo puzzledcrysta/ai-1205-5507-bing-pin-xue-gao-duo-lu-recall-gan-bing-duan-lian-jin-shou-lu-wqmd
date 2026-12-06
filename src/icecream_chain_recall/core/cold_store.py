@@ -35,6 +35,26 @@ class AliasResolutionError(ColdRecallFault):
     """Raised when SKU alias union-find detects malformed equivalence definitions."""
 
 
+class IndexSwitchRejectedError(ColdRecallFault):
+    """Raised when a candidate index version fails validation and cannot be activated."""
+
+
+class IndexVersionConflictError(ColdRecallFault):
+    """Raised when a version label is reused for different sample/feature content."""
+
+
+class StaleIndexLockError(ColdRecallFault):
+    """Raised when an index pointer CAS compares against an outdated lock sequence."""
+
+
+class StaleConclusionRevisionError(ColdRecallFault):
+    """Raised when a delayed replay task tries to publish over a newer conclusion revision."""
+
+
+class ReplayTaskInFlightError(ColdRecallFault):
+    """Raised when a concurrent duplicate experiment replay finds the task still running."""
+
+
 @dataclasses.dataclass(frozen=True)
 class ColdChainThresholds:
     policy_tag: str
@@ -157,6 +177,27 @@ class ColdChainCatalogStore:
                     deliverable_skus_json TEXT NOT NULL,
                     intercepted_skus_json TEXT NOT NULL,
                     created_ts INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS index_versions (
+                    sample_version TEXT NOT NULL,
+                    feature_version TEXT NOT NULL,
+                    version_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    samples_json TEXT NOT NULL,
+                    features_json TEXT NOT NULL,
+                    config_hash TEXT NOT NULL,
+                    created_ts INTEGER NOT NULL,
+                    PRIMARY KEY (sample_version, feature_version)
+                );
+                CREATE TABLE IF NOT EXISTS index_pipeline (
+                    scope TEXT PRIMARY KEY,
+                    sample_version TEXT NOT NULL,
+                    feature_version TEXT NOT NULL,
+                    version_id TEXT NOT NULL,
+                    config_hash TEXT NOT NULL,
+                    lock_seq INTEGER NOT NULL,
+                    switch_ts INTEGER NOT NULL,
+                    switch_status TEXT NOT NULL
                 );
                 """
             )

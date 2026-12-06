@@ -11,6 +11,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import parse_qsl
 
 from icecream_chain_recall import IceCreamColdRecallPipeline
 from icecream_chain_recall.core import ColdRecallFault
@@ -32,6 +33,51 @@ ROUTES_SPEC: tuple[RouteSpec, ...] = (
     RouteSpec("POST", "/ice/catalog/canonicalize", "Canonicalize packaging aliases and reload SKU catalog"),
     RouteSpec("POST", "/ice/metrics/evaluate", "Evaluate batch post-veto recall metrics"),
     RouteSpec("GET", "/ice/receipts/list", "List persisted intercept receipts and ban revisions"),
+    RouteSpec(
+        "POST",
+        "/ice/replay/index/publish",
+        "Publish an immutable sample+feature recall index version",
+    ),
+    RouteSpec(
+        "POST",
+        "/ice/replay/index/switch",
+        "Atomically switch the active recall index binding (falls back to old version on failure)",
+    ),
+    RouteSpec(
+        "GET",
+        "/ice/replay/index/active",
+        "Show the active sample+feature index binding and aligned dataset rows",
+    ),
+    RouteSpec(
+        "POST",
+        "/ice/replay/experiment/register",
+        "Register an immutable A/B experiment spec",
+    ),
+    RouteSpec(
+        "POST",
+        "/ice/replay/attribution/ingest",
+        "Ingest idempotent attribution records (duplicates counted once, late records kept)",
+    ),
+    RouteSpec(
+        "POST",
+        "/ice/replay/actions/record",
+        "Record already-executed store replenishment actions under their original criterion",
+    ),
+    RouteSpec(
+        "POST",
+        "/ice/replay/conclusion/publish",
+        "Publish the cutoff-snapshot replenishment conclusion with evidence-adjudicated version",
+    ),
+    RouteSpec(
+        "GET",
+        "/ice/replay/conclusion/latest",
+        "Read the latest replenishment conclusion revision for an experiment",
+    ),
+    RouteSpec(
+        "GET",
+        "/ice/replay/conclusions/list",
+        "List every published conclusion revision for an experiment",
+    ),
 )
 
 
@@ -71,6 +117,11 @@ class ColdHttpApp:
                 raw = self.rfile.read(n)
                 return json.loads(raw.decode("utf-8")) if raw else {}
 
+            def _query_params(self) -> dict[str, str]:
+                if "?" not in self.path:
+                    return {}
+                return dict(parse_qsl(self.path.split("?", 1)[1], keep_blank_values=True))
+
             def _resolve(self, method: str) -> None:
                 route_path = self.path.split("?", 1)[0]
                 routes: dict[tuple[str, str], Callable[[], tuple[int, dict[str, Any]]]] = {
@@ -82,6 +133,15 @@ class ColdHttpApp:
                     ("POST", "/ice/catalog/canonicalize"): self._canonicalize,
                     ("POST", "/ice/metrics/evaluate"): self._evaluate_metrics,
                     ("GET", "/ice/receipts/list"): self._list_receipts,
+                    ("POST", "/ice/replay/index/publish"): self._replay_index_publish,
+                    ("POST", "/ice/replay/index/switch"): self._replay_index_switch,
+                    ("GET", "/ice/replay/index/active"): self._replay_index_active,
+                    ("POST", "/ice/replay/experiment/register"): self._replay_register,
+                    ("POST", "/ice/replay/attribution/ingest"): self._replay_ingest,
+                    ("POST", "/ice/replay/actions/record"): self._replay_actions,
+                    ("POST", "/ice/replay/conclusion/publish"): self._replay_publish,
+                    ("GET", "/ice/replay/conclusion/latest"): self._replay_latest,
+                    ("GET", "/ice/replay/conclusions/list"): self._replay_list,
                 }
                 fn = routes.get((method, route_path))
                 if fn is None:
@@ -91,7 +151,12 @@ class ColdHttpApp:
                     status, data = fn()
                     self._reply(status, data)
                 except ColdRecallFault as exc:
-                    st = HTTPStatus.CONFLICT if "LOCK" in exc.fault_id or "DUPLICATE" in exc.fault_id else HTTPStatus.BAD_REQUEST
+                    conflict_codes = ("LOCK", "DUPLICATE", "STALE", "IN_FLIGHT", "CONFLICT")
+                    st = (
+                        HTTPStatus.CONFLICT
+                        if any(code in exc.fault_id for code in conflict_codes)
+                        else HTTPStatus.BAD_REQUEST
+                    )
                     self._reply(st, {"fault": exc.fault_id, "message": exc.message})
                 except (KeyError, ValueError, json.JSONDecodeError) as exc:
                     self._reply(HTTPStatus.BAD_REQUEST, {"fault": "INVALID_PAYLOAD", "message": str(exc)})
@@ -204,6 +269,83 @@ class ColdHttpApp:
                 return HTTPStatus.OK, {
                     "receipts": app.pipeline.receipt_svc.list_recorded_receipts(),
                     "revisions": app.pipeline.melt_guard.list_revisions(),
+                }
+
+            def _replay_index_publish(self) -> tuple[int, dict[str, Any]]:
+                body = self._json_body()
+                record = app.pipeline.publish_recall_index(
+                    sample_version=str(body["sample_version"]),
+                    feature_version=str(body["feature_version"]),
+                    samples=body["samples"],
+                    features=body["features"],
+                    created_ts=int(body.get("created_ts", 0)),
+                )
+                return HTTPStatus.OK, {"version": record}
+
+            def _replay_index_switch(self) -> tuple[int, dict[str, Any]]:
+                body = self._json_body()
+                res = app.pipeline.switch_recall_index(
+                    sample_version=str(body["sample_version"]),
+                    feature_version=str(body["feature_version"]),
+                    switch_ts=int(body.get("switch_ts", 0)),
+                    expected_lock_seq=body.get("expected_lock_seq"),
+                )
+                return HTTPStatus.OK, {"switch": res}
+
+            def _replay_index_active(self) -> tuple[int, dict[str, Any]]:
+                binding = app.pipeline.bind_recall_index(
+                    sample_version=self._query_params().get("sample_version"),
+                    feature_version=self._query_params().get("feature_version"),
+                )
+                return HTTPStatus.OK, {
+                    "index": binding.to_dict(),
+                    "rows": binding.aligned_rows(),
+                }
+
+            def _replay_register(self) -> tuple[int, dict[str, Any]]:
+                body = self._json_body()
+                spec = app.pipeline.experiment_replay.register_experiment(
+                    body, created_ts=int(body.get("created_ts", 0))
+                )
+                return HTTPStatus.OK, {"experiment": spec.to_dict()}
+
+            def _replay_ingest(self) -> tuple[int, dict[str, Any]]:
+                body = self._json_body()
+                result = app.pipeline.experiment_replay.ingest_attribution(
+                    str(body["experiment_id"]), body["records"]
+                )
+                return HTTPStatus.OK, {"ingestion": result.to_dict()}
+
+            def _replay_actions(self) -> tuple[int, dict[str, Any]]:
+                body = self._json_body()
+                actions = app.pipeline.experiment_replay.record_store_actions(
+                    str(body["experiment_id"]), body["actions"]
+                )
+                return HTTPStatus.OK, {"actions": [a.to_dict() for a in actions]}
+
+            def _replay_publish(self) -> tuple[int, dict[str, Any]]:
+                body = self._json_body()
+                conclusion = app.pipeline.experiment_replay.publish_conclusion(
+                    experiment_id=str(body["experiment_id"]),
+                    cutoff_ts=int(body["cutoff_ts"]),
+                    issued_ts=None if body.get("issued_ts") is None else int(body["issued_ts"]),
+                    sample_version=body.get("sample_version"),
+                    feature_version=body.get("feature_version"),
+                )
+                return HTTPStatus.OK, {"conclusion": conclusion.as_dict()}
+
+            def _replay_latest(self) -> tuple[int, dict[str, Any]]:
+                exp_id = self._query_params().get("experiment_id", "")
+                conclusion = app.pipeline.experiment_replay.latest_conclusion(exp_id)
+                return HTTPStatus.OK, {
+                    "conclusion": None if conclusion is None else conclusion.as_dict(),
+                }
+
+            def _replay_list(self) -> tuple[int, dict[str, Any]]:
+                exp_id = self._query_params().get("experiment_id", "")
+                conclusions = app.pipeline.experiment_replay.list_conclusions(exp_id)
+                return HTTPStatus.OK, {
+                    "conclusions": [c.as_dict() for c in conclusions],
                 }
 
         return ColdChainHandler
