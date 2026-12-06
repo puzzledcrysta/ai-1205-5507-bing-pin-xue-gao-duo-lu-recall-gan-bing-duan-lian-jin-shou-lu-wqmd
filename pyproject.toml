@@ -1,0 +1,14 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "icecream_chain_recall"
+version = "0.1.0"
+description = "Instant retail ice cream multi-channel recall and dry-ice cold-chain melt veto engine"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+icecream-chain-recall = "icecream_chain_recall.cli:run_cli"

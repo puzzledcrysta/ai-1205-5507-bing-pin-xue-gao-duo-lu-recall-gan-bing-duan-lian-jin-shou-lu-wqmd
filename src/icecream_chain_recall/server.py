@@ -1,0 +1,247 @@
+"""Standard-library ThreadingHTTPServer JSON API for icecream_chain_recall."""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import os
+import tempfile
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable
+
+from icecream_chain_recall import IceCreamColdRecallPipeline
+from icecream_chain_recall.core import ColdRecallFault
+
+
+@dataclasses.dataclass(frozen=True)
+class RouteSpec:
+    method: str
+    path: str
+    description: str
+
+
+ROUTES_SPEC: tuple[RouteSpec, ...] = (
+    RouteSpec("GET", "/healthz", "Health status and active dry-ice ban pointer"),
+    RouteSpec("GET", "/routes", "List registered API endpoints"),
+    RouteSpec("POST", "/ice/recall/query", "Execute 3-channel recall, fusion, veto, and IPS debiasing"),
+    RouteSpec("POST", "/ice/coldchain/ban", "Evaluate cold telemetry and publish optimistic-locked ban revision"),
+    RouteSpec("POST", "/ice/coldchain/release", "Publish cleared cold-chain revision restoring SKUs"),
+    RouteSpec("POST", "/ice/catalog/canonicalize", "Canonicalize packaging aliases and reload SKU catalog"),
+    RouteSpec("POST", "/ice/metrics/evaluate", "Evaluate batch post-veto recall metrics"),
+    RouteSpec("GET", "/ice/receipts/list", "List persisted intercept receipts and ban revisions"),
+)
+
+
+class ColdHttpApp:
+    """Request handler builder backed by IceCreamColdRecallPipeline."""
+
+    def __init__(self, pipeline: IceCreamColdRecallPipeline) -> None:
+        self.pipeline = pipeline
+        self._ensure_default_catalog()
+
+    def _ensure_default_catalog(self) -> None:
+        if not self.pipeline.catalog_map:
+            cat = self.pipeline.load_sample("frozen_sku_catalog.json")
+            self.pipeline.load_catalog(cat["skus"], alias_groups=cat["alias_groups"])
+
+    def build_handler(self) -> type[BaseHTTPRequestHandler]:
+        app = self
+
+        class ColdChainHandler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+            def _reply(self, code: int, body: dict[str, Any]) -> None:
+                encoded = json.dumps(body, ensure_ascii=False, indent=2).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(encoded)))
+                self.end_headers()
+                self.wfile.write(encoded)
+
+            def _json_body(self) -> dict[str, Any]:
+                n = int(self.headers.get("Content-Length", "0"))
+                if n <= 0:
+                    return {}
+                raw = self.rfile.read(n)
+                return json.loads(raw.decode("utf-8")) if raw else {}
+
+            def _resolve(self, method: str) -> None:
+                route_path = self.path.split("?", 1)[0]
+                routes: dict[tuple[str, str], Callable[[], tuple[int, dict[str, Any]]]] = {
+                    ("GET", "/healthz"): self._healthz,
+                    ("GET", "/routes"): self._routes,
+                    ("POST", "/ice/recall/query"): self._recall_query,
+                    ("POST", "/ice/coldchain/ban"): self._coldchain_ban,
+                    ("POST", "/ice/coldchain/release"): self._coldchain_release,
+                    ("POST", "/ice/catalog/canonicalize"): self._canonicalize,
+                    ("POST", "/ice/metrics/evaluate"): self._evaluate_metrics,
+                    ("GET", "/ice/receipts/list"): self._list_receipts,
+                }
+                fn = routes.get((method, route_path))
+                if fn is None:
+                    self._reply(HTTPStatus.NOT_FOUND, {"fault": "ROUTE_NOT_FOUND", "path": route_path})
+                    return
+                try:
+                    status, data = fn()
+                    self._reply(status, data)
+                except ColdRecallFault as exc:
+                    st = HTTPStatus.CONFLICT if "LOCK" in exc.fault_id or "DUPLICATE" in exc.fault_id else HTTPStatus.BAD_REQUEST
+                    self._reply(st, {"fault": exc.fault_id, "message": exc.message})
+                except (KeyError, ValueError, json.JSONDecodeError) as exc:
+                    self._reply(HTTPStatus.BAD_REQUEST, {"fault": "INVALID_PAYLOAD", "message": str(exc)})
+
+            def do_GET(self) -> None:  # noqa: N802
+                self._resolve("GET")
+
+            def do_POST(self) -> None:  # noqa: N802
+                self._resolve("POST")
+
+            def _healthz(self) -> tuple[int, dict[str, Any]]:
+                return HTTPStatus.OK, {
+                    "status": "healthy",
+                    "service": "icecream_chain_recall",
+                    "ban_pointer": app.pipeline.melt_guard.current_pointer(),
+                }
+
+            def _routes(self) -> tuple[int, dict[str, Any]]:
+                return HTTPStatus.OK, {
+                    "routes": [dataclasses.asdict(r) for r in ROUTES_SPEC],
+                }
+
+            def _recall_query(self) -> tuple[int, dict[str, Any]]:
+                body = self._json_body()
+                fused, deb, rec = app.pipeline.execute_recall(
+                    query_doc=body,
+                    issued_ts=int(body.get("issued_ts", 1767000200)),
+                    top_k=int(body.get("top_k", 10)),
+                    use_cache=bool(body.get("use_cache", True)),
+                )
+                return HTTPStatus.OK, {
+                    "ban_version": deb.ban_version,
+                    "config_hash": deb.config_hash,
+                    "pool_status": deb.pool_status,
+                    "cache_hit": deb.cache_hit,
+                    "fused_count": len(fused.candidates),
+                    "deliverable": [c.as_dict() for c in deb.deliverable],
+                    "intercepted_skus": list(deb.intercepted_skus),
+                    "receipt": rec.as_dict(),
+                }
+
+            def _coldchain_ban(self) -> tuple[int, dict[str, Any]]:
+                body = self._json_body()
+                snap = app.pipeline.publish_melt_telemetry(
+                    revision_label=str(body["revision_label"]),
+                    raw_signals=body["signals"],
+                    published_ts=int(body.get("published_ts", 1767000500)),
+                    expected_lock_seq=body.get("expected_lock_seq"),
+                )
+                return HTTPStatus.OK, {
+                    "ban_version": snap.ban_version,
+                    "revision_label": snap.revision_label,
+                    "config_hash": snap.config_hash,
+                    "lock_seq": snap.lock_seq,
+                    "banned_skus": sorted(snap.banned_skus),
+                }
+
+            def _coldchain_release(self) -> tuple[int, dict[str, Any]]:
+                body = self._json_body()
+                clear_signals = [
+                    {
+                        "sku_id": sid,
+                        "depot_id": str(body.get("depot_id", "DEPOT-SH-01")),
+                        "chamber_temp_c": -22.0,
+                        "dryice_kg": 3.0,
+                        "freezer_online": True,
+                        "pack_intact": True,
+                        "observed_ts": int(body.get("published_ts", 1767000900)),
+                    }
+                    for sid in body.get("sku_ids", ())
+                ]
+                snap = app.pipeline.publish_melt_telemetry(
+                    revision_label=str(body["revision_label"]),
+                    raw_signals=clear_signals,
+                    published_ts=int(body.get("published_ts", 1767000900)),
+                    expected_lock_seq=body.get("expected_lock_seq"),
+                )
+                return HTTPStatus.OK, {
+                    "ban_version": snap.ban_version,
+                    "config_hash": snap.config_hash,
+                    "lock_seq": snap.lock_seq,
+                    "banned_skus": sorted(snap.banned_skus),
+                }
+
+            def _canonicalize(self) -> tuple[int, dict[str, Any]]:
+                body = self._json_body()
+                if "skus" in body:
+                    app.pipeline.load_catalog(body["skus"], alias_groups=body.get("alias_groups"))
+                elif "alias_groups" in body:
+                    app.pipeline.bm25_channel.register_alias_groups(body["alias_groups"])
+                terms = [str(t) for t in body.get("terms", ())]
+                return HTTPStatus.OK, {
+                    "canonical_map": {t: app.pipeline.bm25_channel.canonicalize_alias(t) for t in terms},
+                    "catalog_size": len(app.pipeline.catalog_map),
+                }
+
+            def _evaluate_metrics(self) -> tuple[int, dict[str, Any]]:
+                body = self._json_body()
+                pools, report = app.pipeline.evaluate_recall_batch(
+                    query_docs=body["queries"],
+                    issued_ts=int(body.get("issued_ts", 1767000300)),
+                    k=int(body.get("k", 5)),
+                )
+                return HTTPStatus.OK, {
+                    "eval": dataclasses.asdict(report),
+                    "pool_statuses": [p.pool_status for p in pools],
+                }
+
+            def _list_receipts(self) -> tuple[int, dict[str, Any]]:
+                return HTTPStatus.OK, {
+                    "receipts": app.pipeline.receipt_svc.list_recorded_receipts(),
+                    "revisions": app.pipeline.melt_guard.list_revisions(),
+                }
+
+        return ColdChainHandler
+
+
+def create_cold_server(
+    listen: str = "127.0.0.1",
+    port: int = 8000,
+    db_file: str | Path | None = None,
+    receipt_dir: str | Path | None = None,
+) -> ThreadingHTTPServer:
+    resolved_db = db_file or os.environ.get("COLD_STORE_DB")
+    resolved_rec = receipt_dir or os.environ.get("COLD_SNAPSHOT_DIR")
+    if not resolved_db:
+        tmp = tempfile.mkdtemp(prefix="ice_srv_")
+        resolved_db = str(Path(tmp) / "cold_store.db")
+        resolved_rec = resolved_rec or str(Path(tmp) / "receipts")
+    pipe = IceCreamColdRecallPipeline(db_file=resolved_db, receipt_dir=resolved_rec)
+    return ThreadingHTTPServer((listen, port), ColdHttpApp(pipe).build_handler())
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Ice cream recall & cold-chain veto HTTP server")
+    parser.add_argument("--listen", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
+    parser.add_argument("--db-file", default=None)
+    parser.add_argument("--receipt-dir", default=None)
+    args = parser.parse_args(argv)
+
+    srv = create_cold_server(listen=args.listen, port=args.port, db_file=args.db_file, receipt_dir=args.receipt_dir)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,17 @@
+services:
+  icecream-chain-recall:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      PYTHONPATH: /app/src
+      COLD_STORE_DB: /app/state/cold_store.db
+      COLD_SNAPSHOT_DIR: /app/state/receipts
+      COLD_THRESHOLDS_FILE: /app/configs/cold_chain_thresholds.json
+    ports:
+      - "${PORT:-18507}:8000"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3

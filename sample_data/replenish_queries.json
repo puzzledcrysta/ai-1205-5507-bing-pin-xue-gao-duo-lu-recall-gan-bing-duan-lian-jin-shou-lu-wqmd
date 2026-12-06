@@ -1,0 +1,28 @@
+{
+  "queries": [
+    {
+      "query_id": "ICE-Q-SINGLE-01",
+      "raw_text": "冷柜单支 抹茶 脆皮 雪糕",
+      "seed_sku_ids": ["ICE-MAGNUM-S1"],
+      "required_pack_alias": "冷柜单支",
+      "depot_id": "DEPOT-SH-01",
+      "relevant_skus": ["ICE-MATCHA-S2", "ICE-MAGNUM-S1"]
+    },
+    {
+      "query_id": "ICE-Q-TUB-02",
+      "raw_text": "桶装家庭装 牛乳 树莓 冰淇淋",
+      "seed_sku_ids": ["ICE-CHOCO-T2"],
+      "required_pack_alias": "家庭分享装",
+      "depot_id": "DEPOT-SH-01",
+      "relevant_skus": ["ICE-BERRY-T1", "ICE-CHOCO-T2"]
+    },
+    {
+      "query_id": "ICE-Q-DURIAN-03",
+      "raw_text": "猫山王 榴莲 雪糕",
+      "seed_sku_ids": [],
+      "required_pack_alias": "",
+      "depot_id": "DEPOT-SH-01",
+      "relevant_skus": ["ICE-DURIAN-B1"]
+    }
+  ]
+}

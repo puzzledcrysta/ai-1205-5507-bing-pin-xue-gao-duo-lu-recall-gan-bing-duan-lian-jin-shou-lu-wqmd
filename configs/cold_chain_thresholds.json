@@ -1,0 +1,20 @@
+{
+  "policy_tag": "dryice-coldchain-2026",
+  "melt_temp_ceiling_c": -18.0,
+  "min_dryice_kg": 1.2,
+  "rrf_k": 30,
+  "channel_weights": {
+    "intent_embed": 0.36,
+    "flavor_bm25": 0.34,
+    "cold_coop": 0.30
+  },
+  "ips_min_propensity": 0.15,
+  "welford_eps": 1e-8,
+  "softmax_tau": 0.9,
+  "veto_precedence": [
+    "TEMP_BREACH",
+    "DRYICE_EXHAUSTED",
+    "FREEZER_OFFLINE",
+    "PACK_DAMAGE"
+  ]
+}

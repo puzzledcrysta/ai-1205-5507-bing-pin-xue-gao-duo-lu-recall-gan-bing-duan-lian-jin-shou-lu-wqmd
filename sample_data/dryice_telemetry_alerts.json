@@ -1,0 +1,42 @@
+{
+  "initial_telemetry": [
+    {
+      "sku_id": "ICE-DURIAN-B1",
+      "depot_id": "DEPOT-SH-01",
+      "chamber_temp_c": -13.5,
+      "dryice_kg": 0.4,
+      "freezer_online": true,
+      "pack_intact": true,
+      "observed_ts": 1767000100
+    },
+    {
+      "sku_id": "ICE-TARO-S3",
+      "depot_id": "DEPOT-SH-01",
+      "chamber_temp_c": -19.0,
+      "dryice_kg": 0.7,
+      "freezer_online": true,
+      "pack_intact": true,
+      "observed_ts": 1767000100
+    }
+  ],
+  "escalated_melt_breach": [
+    {
+      "sku_id": "ICE-MAGNUM-S1",
+      "depot_id": "DEPOT-SH-01",
+      "chamber_temp_c": -11.2,
+      "dryice_kg": 0.1,
+      "freezer_online": false,
+      "pack_intact": false,
+      "observed_ts": 1767000600
+    },
+    {
+      "sku_id": "ICE-CHOCO-T2",
+      "depot_id": "DEPOT-SH-01",
+      "chamber_temp_c": -15.4,
+      "dryice_kg": 0.5,
+      "freezer_online": true,
+      "pack_intact": true,
+      "observed_ts": 1767000600
+    }
+  ]
+}

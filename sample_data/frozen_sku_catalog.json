@@ -1,0 +1,87 @@
+{
+  "alias_groups": [
+    ["冷柜单支", "单支装", "单根冰棍", "retail_single"],
+    ["家庭分享装", "桶装家庭装", "大桶分享装", "family_tub"],
+    ["脆皮巧克", "黑巧脆皮", "choco_crunch"]
+  ],
+  "skus": [
+    {
+      "sku_id": "ICE-MAGNUM-S1",
+      "family_id": "FAM-CHOCO-SINGLE",
+      "title": "香草黑巧脆皮雪糕 冷柜单支",
+      "brand": "极境乳品",
+      "flavor_tokens": ["香草", "黑巧", "脆皮", "单支"],
+      "pack_form": "冷柜单支",
+      "storage_tier": "DEEP_FREEZE_22",
+      "base_margin_score": 0.88,
+      "historical_slot": 1,
+      "exposure_propensity": 0.92,
+      "coop_neighbors": ["ICE-MATCHA-S2", "ICE-BERRY-T1"]
+    },
+    {
+      "sku_id": "ICE-MATCHA-S2",
+      "family_id": "FAM-MATCHA-SINGLE",
+      "title": "宇治抹茶红豆雪糕 单支装",
+      "brand": "青岚冷食",
+      "flavor_tokens": ["抹茶", "红豆", "单支"],
+      "pack_form": "单支装",
+      "storage_tier": "DEEP_FREEZE_22",
+      "base_margin_score": 0.91,
+      "historical_slot": 7,
+      "exposure_propensity": 0.24,
+      "coop_neighbors": ["ICE-MAGNUM-S1", "ICE-TARO-S3"]
+    },
+    {
+      "sku_id": "ICE-TARO-S3",
+      "family_id": "FAM-TARO-SINGLE",
+      "title": "厚芋泥波波雪糕 单根冰棍",
+      "brand": "青岚冷食",
+      "flavor_tokens": ["芋泥", "奶香", "单支"],
+      "pack_form": "单根冰棍",
+      "storage_tier": "STANDARD_18",
+      "base_margin_score": 0.79,
+      "historical_slot": 5,
+      "exposure_propensity": 0.35,
+      "coop_neighbors": ["ICE-MATCHA-S2"]
+    },
+    {
+      "sku_id": "ICE-BERRY-T1",
+      "family_id": "FAM-BERRY-TUB",
+      "title": "树莓白桃牛乳冰淇淋 家庭分享装",
+      "brand": "雪岭工坊",
+      "flavor_tokens": ["树莓", "白桃", "牛乳", "家庭装"],
+      "pack_form": "家庭分享装",
+      "storage_tier": "DEEP_FREEZE_22",
+      "base_margin_score": 0.94,
+      "historical_slot": 8,
+      "exposure_propensity": 0.21,
+      "coop_neighbors": ["ICE-CHOCO-T2", "ICE-MAGNUM-S1"]
+    },
+    {
+      "sku_id": "ICE-CHOCO-T2",
+      "family_id": "FAM-CHOCO-TUB",
+      "title": "比利时生巧牛乳冰淇淋 桶装家庭装",
+      "brand": "极境乳品",
+      "flavor_tokens": ["生巧", "牛乳", "黑巧", "家庭装"],
+      "pack_form": "桶装家庭装",
+      "storage_tier": "DEEP_FREEZE_22",
+      "base_margin_score": 0.86,
+      "historical_slot": 2,
+      "exposure_propensity": 0.85,
+      "coop_neighbors": ["ICE-BERRY-T1"]
+    },
+    {
+      "sku_id": "ICE-DURIAN-B1",
+      "family_id": "FAM-DURIAN-BOX",
+      "title": "猫山王榴莲雪糕 礼盒6支装",
+      "brand": "热带冰仓",
+      "flavor_tokens": ["榴莲", "果肉", "礼盒"],
+      "pack_form": "礼盒6支装",
+      "storage_tier": "ULTRA_COLD_25",
+      "base_margin_score": 0.96,
+      "historical_slot": 6,
+      "exposure_propensity": 0.28,
+      "coop_neighbors": ["ICE-BERRY-T1"]
+    }
+  ]
+}
